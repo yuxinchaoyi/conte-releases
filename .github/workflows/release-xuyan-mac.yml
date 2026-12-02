@@ -1,0 +1,60 @@
+name: Publish Xuyan Mac Build 37
+
+on:
+  push:
+    tags: ['xuyan-mac-0.5.3-build37']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: xuyan-mac-build37
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: xuyan-mac-0.5.3-build37
+    steps:
+      - name: Check and publish the accepted files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GH_REPO" = yuxinchaoyi/conte-releases
+          test "$GITHUB_REF" = "refs/tags/$TAG"
+          git init -q .
+          git fetch -q --depth=1 "https://github.com/$GH_REPO.git" "$GITHUB_REF"
+          git checkout -q --detach FETCH_HEAD
+          dmg=Xuyan-0.5.3-37-macOS.dmg
+          zip=Xuyan-0.5.3-37.zip
+          checksum() {
+            (cd "$1"; sha256sum --check <<EOF
+          0eaf7d13a0c21c3e895e0a0c03dd5ad7498608b4ac9fd36f8701e9e3fdcef5d3  $dmg
+          3bf5b82a8010e1e64c5e06a5f65b8dba27bc641ac91c9aad3e7e0a385c42bf18  $zip
+          EOF
+            )
+          }
+          checksum publish
+          if ! gh release view "$TAG" --json isDraft >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --draft --latest=false \
+              --title '叙延 Mac 0.5.3 Build 37' --notes-file publish/notes.md
+          fi
+          draft=$(gh release view "$TAG" --json isDraft --jq .isDraft)
+          if [[ "$draft" == true ]]; then
+            names=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+            for name in "$dmg" "$zip"; do
+              if ! grep -Fxq -- "$name" <<< "$names"; then
+                gh release upload "$TAG" "publish/$name"
+              fi
+            done
+          fi
+          downloaded=$(mktemp -d)
+          gh release download "$TAG" --dir "$downloaded" --pattern "$dmg" --pattern "$zip"
+          checksum "$downloaded"
+          if [[ "$draft" == true ]]; then
+            gh release edit "$TAG" --draft=false --latest=false
+          fi
+          gh release view "$TAG" --json url,tagName,isDraft,assets
